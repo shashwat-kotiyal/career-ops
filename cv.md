@@ -93,6 +93,8 @@ Primary and secondary education
 
 ## Certifications, Recognition & Activities
 
+- Claude 101 Certified
+- Claude Fluency – Advanced Prompt Engineering and AI Workflow Design
 - Nokia Six Sigma Certified — Orange Belt
 - Cloud Engineer
 - Co-author of a Nokia whitepaper on IoT Security

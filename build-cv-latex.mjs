@@ -13,15 +13,47 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const TEMPLATE_PATH = resolve(__dirname, 'templates', 'cv-template.tex');
 const PLACEHOLDER_RE = /\{\{[A-Z_]+\}\}/g;
 
+// Summary and competencies are optional text sections (not entry arrays), so
+// they are stripped here in the builder rather than via cv-sections-core.mjs.
+// Same boundary contract as the shared module: an all-caps banner comment
+// delimits the block, and the next `%{4,}` banner (or end of input) closes it.
+const TEX_BOUNDARY = String.raw`(?=%{4,}\s|$)`;
+const STRIP_SUMMARY = new RegExp(String.raw`%{4,}\s+SUMMARY\s+%{4,}[\s\S]*?` + TEX_BOUNDARY);
+const STRIP_COMPETENCIES = new RegExp(String.raw`%{4,}\s+COMPETENCIES\s+%{4,}[\s\S]*?` + TEX_BOUNDARY);
+
+function buildSummary(summary) {
+  if (typeof summary !== 'string' || !summary.trim()) return '';
+  return `\\section{Professional Summary}\n\\small{${escapeLatex(summary.trim())}}`;
+}
+
+function buildCompetencies(items) {
+  if (!Array.isArray(items) || items.length === 0) return '';
+  return `\\section{Core Competencies}\n{\\small\n  ${items.map(i => `\\pill{${escapeLatex(i)}}`).join('\n  ')}}`;
+}
+
+function buildCertifications(entries) {
+  if (!Array.isArray(entries) || entries.length === 0) return '';
+  const blocks = [];
+  for (const c of entries) {
+    if (!c) continue;
+    const org = c.org ? `\\hfill{\\color{purple}\\small ${escapeLatex(c.org)}}` : '';
+    blocks.push(`    \\item \\small ${escapeLatex(c.title || '')}${org}`);
+  }
+  return blocks.join('\n\n');
+}
+
 function buildEducation(entries) {
   if (!Array.isArray(entries) || entries.length === 0) return '';
   const blocks = [];
   for (const e of entries) {
     if (!e) continue;
-    let block = `    \\resumeSubheading\n      {${escapeLatex(e.institution)}}{${escapeLatex(e.location)}}\n      {${escapeLatex(e.degree)}}{${escapeLatex(e.dates)}}`;
+    const degree = escapeLatex(e.degree || '');
+    const institution = escapeLatex(e.institution || '');
+    const dates = e.dates ? ` \\textcolor{midgray}{\\small ${escapeLatex(e.dates)}}` : '';
+    let block = `    \\item \\textbf{${degree}}\\hspace{0.5em}{\\color{purple} ${institution}}${dates}`;
     if (Array.isArray(e.coursework) && e.coursework.length > 0) {
       const courses = e.coursework.map(c => escapeLatex(c)).join(', ');
-      block += `\n        \\resumeItemListStart\n            \\resumeItem{\\textbf{Coursework:} ${courses}}\n        \\resumeItemListEnd`;
+      block += `\n    \\resumeItemListStart\n      \\resumeItem{\\textbf{Coursework:} ${courses}}\n    \\resumeItemListEnd`;
     }
     blocks.push(block);
   }
@@ -44,9 +76,14 @@ function buildProjects(entries) {
   const blocks = [];
   for (const e of entries) {
     if (!e) continue;
-    const context = e.context ? ` \\emph{$|$ ${escapeLatex(e.context)}}` : '';
-    const bullets = Array.isArray(e.bullets) ? e.bullets.map(b => `            \\resumeItem{${escapeLatex(b)}}`).join('\n') : '';
-    blocks.push(`    \\resumeProjectHeading\n      {\\textbf{${escapeLatex(e.name)}}${context}}{${escapeLatex(e.dates)}}\n      \\resumeItemListStart\n${bullets}\n      \\resumeItemListEnd`);
+    const badge = e.badge
+      ? `\\hspace{0.5em}{\\setlength{\\fboxsep}{1.5pt}\\colorbox{accentbg}{\\footnotesize\\color{accent} ${escapeLatex(e.badge)}}}`
+      : '';
+    const tech = e.context ? `\n    {\\color{midgray}\\footnotesize ${escapeLatex(e.context)}}` : '';
+    const desc = (Array.isArray(e.bullets) ? e.bullets : [])
+      .map(b => `\n    \\small{${escapeLatex(b)}}`)
+      .join('');
+    blocks.push(`    \\resumeProjectHeading\n      {${escapeLatex(e.name)}${badge}}{${escapeLatex(e.dates)}}${desc}${tech}`);
   }
   return blocks.join('\n\n');
 }
@@ -61,7 +98,7 @@ function buildAwards(entries) {
   for (const e of entries) {
     if (!e) continue;
     const org = e.org ? ` \\emph{$|$ ${escapeLatex(e.org)}}` : '';
-    blocks.push(`    \\resumeProjectHeading\n      {\\textbf{${escapeLatex(e.title)}}${org}}{${escapeLatex(e.year)}}`);
+    blocks.push(`    \\resumeProjectHeading\n      {${escapeLatex(e.title)}${org}}{${escapeLatex(e.year)}}`);
   }
   return blocks.join('\n\n');
 }
@@ -132,9 +169,18 @@ async function main() {
 
   let template = await readFile(TEMPLATE_PATH_RESOLVED, 'utf-8');
 
-  // Drop the optional sections (projects, education) that have no entries, so
-  // an absent one leaves no bare header behind. See cv-sections-core.mjs.
+  // Drop the optional sections (projects, education, certifications, awards)
+  // that have no entries, so an absent one leaves no bare header behind. See
+  // cv-sections-core.mjs.
   template = stripEmptySections(template, payload, 'tex');
+
+  // Drop the optional text sections (summary, competencies) when absent/empty.
+  if (typeof payload.summary !== 'string' || !payload.summary.trim()) {
+    template = template.replace(STRIP_SUMMARY, '');
+  }
+  if (!Array.isArray(payload.competencies) || payload.competencies.length === 0) {
+    template = template.replace(STRIP_COMPETENCIES, '');
+  }
 
   const emailUrl = sanitizeUrl(payload.email?.url || '');
   const emailDisplay = payload.email?.display || emailUrl;
@@ -157,15 +203,13 @@ async function main() {
     PROJECTS: buildProjects(payload.projects),
     AWARDS: buildAwards(payload.awards),
     SKILLS: buildSkills(payload.skills),
+    SUMMARY: buildSummary(payload.summary),
+    COMPETENCIES: buildCompetencies(payload.competencies),
+    CERTIFICATIONS: buildCertifications(payload.certifications),
   };
 
-  // Replacer FUNCTION, not a string: escapeLatex turns `$` into `\$` but leaves
-  // the next character alone, so a bullet containing `$'` survives as the JS
-  // replacement pattern meaning "everything after the match" and splices the
-  // rest of the template into the document — silently, with a valid-looking
-  // exit 0. A replacer function's return value is inserted literally.
   for (const [key, value] of Object.entries(substitutions)) {
-    template = template.replace(new RegExp(`\\{\\{${key}\\}\\}`, 'g'), () => value);
+    template = template.replace(new RegExp(`\\{\\{${key}\\}\\}`, 'g'), value);
   }
 
   const unresolved = template.match(PLACEHOLDER_RE);
@@ -192,7 +236,9 @@ async function main() {
       educationEntries: (payload.education || []).length,
       experienceEntries: (payload.experience || []).length,
       projectEntries: (payload.projects || []).length,
+      certificationEntries: (payload.certifications || []).length,
       awardEntries: (payload.awards || []).length,
+      competencyEntries: (payload.competencies || []).length,
       skillCategories: (payload.skills || []).length,
       totalBullets: (() => {
         const ex = Array.isArray(payload.experience) ? payload.experience.flatMap(e => Array.isArray(e?.bullets) ? e.bullets : []) : [];
@@ -214,6 +260,9 @@ async function runSelfTest() {
     email: { url: 'test@example.com', display: 'test@example.com' },
     linkedin: { url: 'https://linkedin.com/in/test', display: 'linkedin.com/in/test' },
     github: { url: 'https://github.com/test', display: 'github.com/test' },
+    summary: 'Test summary with keyword coverage.',
+    competencies: ['Python', 'LaTeX', 'ATS'],
+    certifications: [{ title: 'Test Certification', org: 'Test Org' }],
     education: [{
       institution: 'Test University',
       location: 'City, State',
@@ -285,11 +334,13 @@ async function runSelfTest() {
     PROJECTS: buildProjects(sample.projects),
     AWARDS: buildAwards(sample.awards),
     SKILLS: buildSkills(sample.skills),
+    SUMMARY: buildSummary(sample.summary),
+    COMPETENCIES: buildCompetencies(sample.competencies),
+    CERTIFICATIONS: buildCertifications(sample.certifications),
   };
 
-  // Replacer function, same reason as the render path above.
   for (const [key, value] of Object.entries(substitutions)) {
-    template = template.replace(new RegExp(`\\{\\{${key}\\}\\}`, 'g'), () => value);
+    template = template.replace(new RegExp(`\\{\\{${key}\\}\\}`, 'g'), value);
   }
 
   const unresolved = template.match(PLACEHOLDER_RE);
@@ -318,7 +369,9 @@ async function runSelfTest() {
       educationEntries: sample.education.length,
       experienceEntries: sample.experience.length,
       projectEntries: sample.projects.length,
+      certificationEntries: sample.certifications.length,
       awardEntries: sample.awards.length,
+      competencyEntries: sample.competencies.length,
       skillCategories: sample.skills.length,
       totalBullets: (() => {
         const ex = Array.isArray(sample.experience) ? sample.experience.flatMap(e => Array.isArray(e?.bullets) ? e.bullets : []) : [];

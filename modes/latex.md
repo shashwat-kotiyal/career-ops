@@ -38,6 +38,11 @@ Write a JSON file with this structure. `build-cv-latex.mjs` handles template mer
   "email": { "url": "jane@example.com", "display": "jane@example.com" },
   "linkedin": { "url": "https://linkedin.com/in/janesmith", "display": "linkedin.com/in/janesmith" },
   "github": { "url": "https://github.com/janesmith", "display": "github.com/janesmith" },
+  "summary": "Professional Summary text — JD keywords injected, never invented.",
+  "competencies": ["End-to-End Service Assurance", "Cross-Domain Troubleshooting", "KPI & Log Analysis"],
+  "certifications": [
+    { "title": "AWS Certified Solutions Architect", "org": "Amazon Web Services" }
+  ],
   "education": [
     {
       "institution": "University Name",
@@ -91,6 +96,10 @@ Write a JSON file with this structure. `build-cv-latex.mjs` handles template mer
 | `linkedin.display` | string | Display text only (no scheme) |
 | `github.url` | string | Full URL with scheme for `\href{}` (sanitized via sanitizeUrl, not LaTeX-escaped) |
 | `github.display` | string | Display text only (no scheme) |
+| `summary` | string | Professional Summary text → `\section{Professional Summary}` (dropped when empty) |
+| `competencies` | string[] | Core Competency pills → `\section{Core Competencies}` (dropped when empty) |
+| `certifications[].title` | string | Certification name → `\section{Certifications}` (dropped when empty) |
+| `certifications[].org` | string | Issuing body, right-aligned in accent color |
 | `education[].institution` | string | From cv.md Education |
 | `education[].location` | string | Institution location |
 | `education[].degree` | string | Degree name |
@@ -135,8 +144,8 @@ Write a JSON file with this structure. `build-cv-latex.mjs` handles template mer
 ## ATS Rules (same as pdf mode)
 
 - Single-column layout (enforced by template)
-- Standard section headers: Education, Work Experience, Personal Projects, Awards & Honors, Technical Skills
-- Optional sections (Personal Projects, Education, Awards & Honors) are dropped entirely — header included — when their array is empty or absent
+- Standard section headers (design mirrors `templates/cv-template.html`): Professional Summary, Core Competencies, Work Experience, Projects, Education, Certifications, Awards & Honors, Skills
+- Optional sections (Professional Summary, Core Competencies, Projects, Education, Certifications, Awards & Honors) are dropped entirely — banner comment, `\section{}` and body — when their array/string is empty or absent
 - UTF-8, machine-readable via `\pdfgentounicode=1`
 - Keywords distributed: first bullet of each role, skills section
 - No images, no graphics, no color in body text
@@ -154,7 +163,7 @@ Same ethical rules as `modes/pdf.md`:
 
 The generated `.tex` file uses only standard CTAN packages (no custom or bundled dependencies):
 
-- `latexsym`, `fullpage`, `titlesec`, `marvosym`, `color`, `verbatim`, `enumitem`
-- `hyperref`, `fancyhdr`, `babel`, `tabularx`, `fontawesome5`, `multicol`, `glyphtounicode`
+- `latexsym`, `fullpage`, `titlesec`, `color`, `enumitem`, `hyperref`, `babel`
+- `multicol`, `glyphtounicode` (via `\input{glyphtounicode}`)
 
 Upload the `.tex` file directly to Overleaf — compiles with no extra configuration.
